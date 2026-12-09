@@ -16,9 +16,14 @@ jobs:
       - name: Select Xcode 26
         run: |
           ls /Applications | grep -i Xcode || true
-          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | head -1)
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
           xcodebuild -version
+
+      - name: Download iOS simulator runtime
+        run: |
+          xcrun simctl list runtimes || true
+          xcodebuild -downloadPlatform iOS
 
       - name: Fetch TTS frameworks
         run: |
