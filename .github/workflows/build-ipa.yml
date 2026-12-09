@@ -1,0 +1,57 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-ipa.yml'
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        run: |
+          ls /Applications | grep -i Xcode || true
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | head -1)
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP"; fi
+          xcodebuild -version
+
+      - name: Fetch TTS frameworks
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/fw && cd /tmp/fw
+          curl -L --fail -o sherpa.zip https://github.com/k2-fsa/sherpa-onnx/releases/download/xcframework/sherpa-onnx-v2.0.1-ios-static.xcframework.zip
+          echo "88aa569f71b7903e0bbdfbe6e2e114b3b95862b1ef0759eea3024f82926d7374  sherpa.zip" | shasum -a 256 -c -
+          curl -L --fail -o ort.zip https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.28.2/onnxruntime-ios-static-xcframework-1.28.2.xcframework.zip
+          echo "2c2299acbb461d26d4bac4bc85985d40e7c7177ed6072703ae0846d88b0b4599  ort.zip" | shasum -a 256 -c -
+          mkdir -p "$GITHUB_WORKSPACE/Packages/SherpaTTS/Frameworks"
+          unzip -q sherpa.zip -d "$GITHUB_WORKSPACE/Packages/SherpaTTS/Frameworks"
+          unzip -q ort.zip -d "$GITHUB_WORKSPACE/Packages/SherpaTTS/Frameworks"
+          ls "$GITHUB_WORKSPACE/Packages/SherpaTTS/Frameworks"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: cd App && xcodegen generate
+
+      - name: Build unsigned
+        run: |
+          xcodebuild -project App/Chaiyue.xcodeproj -scheme Chaiyue -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Chaiyue.app Payload/
+          zip -qry Chaiyue-unsigned.ipa Payload
+          ls -lh Chaiyue-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chaiyue-unsigned-ipa
+          path: Chaiyue-unsigned.ipa
